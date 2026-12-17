@@ -154,7 +154,23 @@ export default class SantiObsidianToolsPlugin extends Plugin {
 			lastCheckedAt: stored?.lastCheckedAt,
 			pluginUpdates: stored?.pluginUpdates,
 			platformSession: stored?.platformSession,
+			pendingSignIn: stored?.pendingSignIn,
 		};
+	}
+
+	/** Remember (or forget) that a login code was emailed, across restarts. */
+	async setPendingSignIn(email: string | null): Promise<void> {
+		if (email) {
+			this.data.pendingSignIn = {
+				email,
+				sentAt: new Date().toISOString(),
+			};
+		} else if (this.data.pendingSignIn) {
+			delete this.data.pendingSignIn;
+		} else {
+			return;
+		}
+		await this.savePluginData();
 	}
 
 	async savePluginData(): Promise<void> {

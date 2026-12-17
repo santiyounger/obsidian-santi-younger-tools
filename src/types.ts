@@ -118,9 +118,16 @@ export interface InstalledPluginInfo {
 	installedVersion: string;
 }
 
+/** A login code was emailed but not entered yet. Saved so the code field survives a close or restart. */
+export interface PendingSignInState {
+	email: string;
+	sentAt: string;
+}
+
 export interface PluginDataState {
 	installs: PluginInstallState[];
 	lastCheckedAt?: string;
 	pluginUpdates?: PluginUpdateInfo[];
 	platformSession?: PlatformSessionState;
+	pendingSignIn?: PendingSignInState;
 }

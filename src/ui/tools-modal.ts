@@ -53,6 +53,9 @@ import { renderLoadingIndicator, renderLoadingOverlay } from './loading-indicato
 
 type ToolsTab = 'plugins' | 'themes' | 'account';
 
+/** Login codes last 15 minutes on the platform. After that, reopen on the email field. */
+const PENDING_SIGN_IN_MAX_AGE_MS = 15 * 60 * 1000;
+
 export interface OpenSantiToolsOptions {
 	pluginId?: string;
 	tab?: ToolsTab;
@@ -81,6 +84,7 @@ export class SantiToolsModal extends Modal {
 		options?: OpenSantiToolsOptions,
 	) {
 		super(plugin.app);
+		this.restorePendingSignIn();
 		if (options?.tab) {
 			this.activeTab = options.tab;
 		}
@@ -88,6 +92,20 @@ export class SantiToolsModal extends Modal {
 			this.pendingPluginId = options.pluginId;
 			this.activeTab = 'plugins';
 		}
+	}
+
+	/**
+	 * On phones, checking email often closes this window or restarts Obsidian.
+	 * Bring the code field back so the emailed code can still be entered.
+	 */
+	private restorePendingSignIn(): void {
+		const pending = this.plugin.data.pendingSignIn;
+		if (!pending?.email || this.isLoggedIn()) {
+			return;
+		}
+		this.emailInput = pending.email;
+		const age = Date.now() - new Date(pending.sentAt).getTime();
+		this.hasSentLoginCode = age >= 0 && age < PENDING_SIGN_IN_MAX_AGE_MS;
 	}
 
 	private getModalContainerEl(): HTMLElement {
@@ -934,6 +952,7 @@ export class SantiToolsModal extends Modal {
 		this.signInError = null;
 		this.hasSentLoginCode = true;
 		this.codeInput = '';
+		await this.plugin.setPendingSignIn(email);
 		this.showNotice(
 			isResend
 				? 'New code sent. Use the newest email, older codes stop working.'
@@ -951,6 +970,7 @@ export class SantiToolsModal extends Modal {
 		if (result.success) {
 			this.hasSentLoginCode = false;
 			this.codeInput = '';
+			await this.plugin.setPendingSignIn(null);
 			this.activeTab = this.getDefaultCatalogTab();
 			await this.refreshUpdates();
 			this.showNotice(result.message);
@@ -966,6 +986,7 @@ export class SantiToolsModal extends Modal {
 		});
 
 		let sendLoginButton: ButtonComponent | undefined;
+		let haveCodeButton: ButtonComponent | undefined;
 
 		const syncSendLoginButton = (): void => {
 			if (!sendLoginButton) {
@@ -974,6 +995,9 @@ export class SantiToolsModal extends Modal {
 			sendLoginButton
 				.setButtonText('Send login code')
 				.setDisabled(!this.emailInput.trim() || this.isBusy());
+			haveCodeButton?.setDisabled(
+				!this.emailInput.trim() || this.isBusy(),
+			);
 		};
 
 		let syncSignInEmailPrivacy: (() => void) | undefined;
@@ -1039,13 +1063,25 @@ export class SantiToolsModal extends Modal {
 						this.sendLoginCode(email, false),
 					);
 				});
+			}).addButton((button) => {
+				haveCodeButton = button;
+				button.setButtonText('I already have a code');
+				syncSendLoginButton();
+				button.onClick(() => {
+					if (!this.emailInput.trim()) {
+						return;
+					}
+					this.signInError = null;
+					this.hasSentLoginCode = true;
+					void this.render();
+				});
 			});
 		}
 
 		if (this.hasSentLoginCode) {
 			parent.createEl('p', {
 				cls: 'santi-tools-sign-in-sent',
-				text: `I sent a 6-digit code to ${this.emailInput.trim()}. It can take a minute to arrive. If you don't see it, check your spam or junk folder.`,
+				text: `Enter the newest 6-digit code sent to ${this.emailInput.trim()}. It can take a minute to arrive. If you don't see it, check your spam or junk folder. You can leave Obsidian to check your email, then come back here.`,
 				attr: { 'aria-live': 'polite' },
 			});
 
@@ -1112,6 +1148,8 @@ export class SantiToolsModal extends Modal {
 							this.hasSentLoginCode = false;
 							this.codeInput = '';
 							this.signInError = null;
+							this.emailInput = '';
+							void this.plugin.setPendingSignIn(null);
 							void this.render();
 						});
 				});
